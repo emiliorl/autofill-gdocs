@@ -43,9 +43,23 @@ apps-script/  Code.gs, Index.html, appsscript.json
 Para añadir un dato nuevo: pon `{{NUEVO_TOKEN}}` en la plantilla (Google Doc) y agrega la clave en `values()` de `Index.html`.
 El script avisa si queda algún `{{...}}` sin reemplazar.
 
+## Empresas
+
+El selector “Empresa” sale de `COMPANIES` en `Code.gs` (MODUS AD, AC AMERICAS, GRUPO HEMISFERIO). Por empresa se guardan:
+nombre de la sociedad, representante legal (nombre, estado civil, profesión, DPI, cargo en cada contrato), acta notarial de
+nombramiento (notario, fecha, inscripción en el Registro Mercantil), dirección de la sede y, opcional, su propia carpeta de Drive.
+Para agregar una empresa copia un bloque. El DPI del representante se pone en letras solo, a partir de los 13 dígitos.
+
+La edad del representante se calcula a la fecha de firma si `repNacimiento` tiene `'AAAA-MM-DD'`. Si está vacío (GRUPO HEMISFERIO
+por ahora) el formulario la pide a mano en cada contrato.
+
+Marcadores de empresa: `EMPRESA_NOMBRE`, `REP_NOMBRE`, `REP_EDAD_NUM/_LETRAS`, `REP_ESTADO_CIVIL`, `REP_PROFESION`,
+`REP_DPI_NUM/_LETRAS`, `REP_CARGO` (trabajo), `REP_CARGO_CONF` (confidencialidad), `ACTA_NOTARIO`, `ACTA_FECHA_TEXTO`,
+`REG_NUMERO_TEXTO`, `REG_FOLIO_TEXTO`, `REG_LIBRO_TEXTO`, `REG_FECHA_TEXTO`, `EMPRESA_DIR_CONF`, `EMPRESA_DIR_TRABAJO`.
+
 ## Pendiente de avisar
 
-Los datos de Mauricio no coinciden entre contratos (se dejaron tal cual):
+Los datos de Mauricio (MODUS AD) no coinciden entre contratos (se dejaron tal cual, en `actaConf` de `Code.gs`):
 - Acta de nombramiento: confidencialidad usa Notario Pérez Castellanos, 30‑oct‑2020 (reg. 605,422); trabajo usa Notario Almengor Roca, 16‑ago‑2023 (reg. 709,644).
 - Cargo: “Presidente y Representante Legal” vs. “Presidente de Consejo de Administración y Representante Legal”.
 

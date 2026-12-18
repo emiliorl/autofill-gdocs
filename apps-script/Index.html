@@ -32,6 +32,12 @@
   .words input { border:0; border-bottom:1px dashed var(--line); border-radius:0; padding:2px 0; font-size:13px; color:var(--ink); background:transparent; flex:1; }
   .words input:focus { outline:0; border-bottom:1px solid var(--accent); }
   .sub { border-left:3px solid var(--accent-soft); padding-left:12px; margin:-4px 0 14px; }
+  .hint { font-size:12.5px; color:var(--muted); margin-top:5px; }
+  .fn { display:flex; align-items:center; gap:8px; margin-bottom:6px; }
+  .fn .ltr { width:22px; text-align:right; font-weight:600; color:var(--muted); }
+  .fn input { flex:1; }
+  .fn .x { border:0; background:none; color:var(--muted); font-size:20px; line-height:1; cursor:pointer; padding:2px 6px; border-radius:6px; }
+  .fn .x:hover { background:var(--bg); color:var(--err); }
 
   /* tarjetas de contrato */
   .picks { display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:12px; margin-bottom:14px; }
@@ -68,8 +74,17 @@
 
     <!-- 1 · CONTRATOS -->
     <section class="card step" data-title="Contratos">
-      <h2>¿Qué contratos necesitas?</h2>
-      <p class="lead">Puedes generar uno o los dos.</p>
+      <h2>Empresa y contratos</h2>
+      <p class="lead">Elige la empresa que contrata y qué contratos generar.</p>
+      <div class="f"><label for="empresa">Empresa</label>
+        <select id="empresa" required><option value="">Cargando…</option></select>
+        <div class="hint" id="empresa_info"></div>
+        <div class="sub hide" id="g_repedad" style="margin-top:12px">
+          <div class="f"><label for="rep_edad">Edad del representante legal <small>no hay fecha de nacimiento guardada para esta empresa</small></label>
+            <input id="rep_edad" type="number" min="18" max="99" required>
+            <div class="words"><span>en letras</span><input id="rep_edad_letras" required aria-label="Edad del representante en letras"></div></div>
+        </div>
+      </div>
       <div class="picks">
         <label class="pick"><input type="checkbox" id="c_trabajo" checked><b>Contrato Individual de Trabajo</b><span>Puesto, salario, bonificación, atribuciones</span></label>
         <label class="pick"><input type="checkbox" id="c_confidencialidad" checked><b>Contrato de Confidencialidad</b><span>Incluye acta de legalización del notario</span></label>
@@ -126,7 +141,9 @@
       <div id="g_trabajo" class="sub">
         <div class="f"><label for="puesto">Puesto <small>en inglés y español</small></label>
           <input id="puesto" required placeholder="Interior Designer / Diseñador de Interiores"></div>
-        <div class="f"><label for="funciones">Atribuciones <small>una por línea: A. …</small></label><textarea id="funciones" required></textarea></div>
+        <div class="f"><label>Atribuciones <small>una por fila; se numeran A., B., C. solas</small></label>
+          <div id="func_list"></div>
+          <button type="button" class="btn ghost" id="add_func" style="margin-top:6px;padding:6px 12px;font-size:13px">+ Agregar atribución</button></div>
         <div class="row">
           <div class="f"><label for="salario">Salario mensual (Q)</label><input id="salario" type="number" min="0" step="1" value="4500" required>
             <div class="words"><span>en letras</span><input id="salario_letras" required aria-label="Salario en letras"></div></div>
@@ -193,7 +210,7 @@ function parseDate(v) { const [y, m, d] = v.split('-').map(Number); return { y, 
 const fechaFirma = D => `${D.d} de ${MESES[D.m - 1]} del año ${words(D.y)}`;
 const fechaTexto = D => `${words(D.d)} de ${MESES[D.m - 1]} del ${words(D.y)}`;
 const money = n => n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const REP_NACIMIENTO = { y: 1975, m: 5, d: 16 };   // Mauricio José Barillas Moreno, representante legal
+let COMPANIES = {};                                 // viene de Code.gs (getCompanies)
 
 // Masculino → femenino (soltero→soltera, francés→francesa, alemán→alemana, español→española, mongol→mongola).
 // Lo que ya termina en -a, -e, -í, -ú… no cambia (estadounidense, belga, iraní).
@@ -249,16 +266,70 @@ const num = v => { const n = parseInt(String(v).replace(/\D/g, ''), 10); return 
 const uEdad = auto('edad', 'edad_letras', v => num(v) !== '' && apoc(words(num(v))));
 const uSal  = auto('salario', 'salario_letras', v => num(v) !== '' && words(num(v)));
 const uBon  = auto('bonif', 'bonif_letras', v => num(v) !== '' && words(num(v)));
+const uRep  = auto('rep_edad', 'rep_edad_letras', v => num(v) !== '' && apoc(words(num(v))));
 const uDpi  = auto('dpi', 'dpi_letras', v => { const d = v.replace(/\D/g, ''); return d.length === 13 && dpiWords(d); });
 $('dpi').addEventListener('input', () => {
   const d = $('dpi').value.replace(/\D/g, '').slice(0, 13);
   $('dpi').value = d.length > 4 ? dpiFmt(d).trim() : d;
 });
 
+/* ------------------------------------------------ atribuciones: una fila por atribución */
+const letra = i => i < 26 ? String.fromCharCode(65 + i) : String(i + 1);
+
+function funcRow(text) {
+  const r = document.createElement('div'); r.className = 'fn';
+  r.innerHTML = '<span class="ltr"></span><input type="text" placeholder="Describe la atribución"><button type="button" class="x" title="Quitar" aria-label="Quitar atribución">×</button>';
+  const inp = r.querySelector('input'); inp.value = text || '';
+  inp.addEventListener('input', refresh);
+  inp.addEventListener('keydown', e => {            // Enter = nueva fila debajo (sin enviar el formulario)
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    const n = funcRow(); r.after(n); relabel(); n.querySelector('input').focus();
+  });
+  inp.addEventListener('paste', e => {              // pegar varias líneas = varias filas
+    const t = (e.clipboardData || window.clipboardData).getData('text');
+    if (!/\r?\n/.test(t)) return;
+    e.preventDefault();
+    const parts = t.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+    inp.value = (inp.value + ' ' + (parts[0] || '')).trim();
+    let last = r;
+    parts.slice(1).forEach(p => { const n = funcRow(p); last.after(n); last = n; });
+    relabel(); refresh();
+  });
+  r.querySelector('.x').onclick = () => {
+    if ($('func_list').children.length > 1) r.remove(); else inp.value = '';
+    relabel(); refresh();
+  };
+  return r;
+}
+function relabel() {                                  // letras A., B., … y solo la primera fila es obligatoria
+  [...$('func_list').children].forEach((r, i) => {
+    r.querySelector('.ltr').textContent = letra(i) + '.';
+    r.querySelector('input').required = i === 0;
+  });
+}
+function resetFunc() { $('func_list').innerHTML = ''; $('func_list').append(funcRow()); relabel(); }
+$('add_func').onclick = () => { const n = funcRow(); $('func_list').append(n); relabel(); n.querySelector('input').focus(); };
+// texto final: "A. …\nB. …" (las filas vacías se ignoran; si escribieron "A." a mano se quita)
+function funcText() {
+  return [...$('func_list').querySelectorAll('input')]
+    .map(i => i.value.trim().replace(/^[A-Za-z]\s*[.)]\s+/, '')).filter(Boolean)
+    .map((t, i) => `${letra(i)}. ${t}`).join('\n');
+}
+
 /* ------------------------------------------------ lógica del formulario */
 function selected() { return ['trabajo', 'confidencialidad'].filter(k => $('c_' + k).checked); }
 
+const co = () => COMPANIES[$('empresa').value];
+const actaTokens = a => ({ ACTA_NOTARIO: a.notario, ACTA_FECHA_TEXTO: a.fecha, REG_NUMERO_TEXTO: a.regNumero,
+                           REG_FOLIO_TEXTO: a.regFolio, REG_LIBRO_TEXTO: a.regLibro, REG_FECHA_TEXTO: a.regFecha });
+// valores que solo cambian en un contrato (p. ej. MODUS cita actas distintas en cada uno)
+function perContract() { const C = co(); return C && C.actaConf ? { confidencialidad: actaTokens(C.actaConf) } : {}; }
+
 function toggles() {
+  const C = co();
+  show($('g_repedad'), !!C && !C.rep.repNacimiento);
+  $('empresa_info').textContent = C ? `Representante legal: ${C.rep.nombre} · ${C.rep.cargoTrabajo}` : '';
   const s = selected(), conf = s.includes('confidencialidad'), trab = s.includes('trabajo');
   show($('g_trabajo'), trab);
   show($('g_legal'), conf);
@@ -301,18 +372,32 @@ function values() {
     DPI_NUM: $('dpi').value.trim(),
     DPI_LETRAS: $('dpi_letras').value.trim(),
     PUESTO: $('puesto').value.trim(),
-    FUNCIONES: $('funciones').value.trim(),
+    FUNCIONES: funcText(),
     SALARIO_NUM: money(num($('salario').value) || 0),
     SALARIO_LETRAS: $('salario_letras').value.trim(),
     BONIF_NUM: money(num($('bonif').value) || 0),
     BONIF_LETRAS: $('bonif_letras').value.trim(),
   };
-  if (F) {
-    v.FECHA_FIRMA = fechaFirma(F);
-    const rep = F.y - REP_NACIMIENTO.y - ((F.m < REP_NACIMIENTO.m || (F.m === REP_NACIMIENTO.m && F.d < REP_NACIMIENTO.d)) ? 1 : 0);
-    v.REP_EDAD_NUM = String(rep);
-    v.REP_EDAD_LETRAS = apoc(words(rep));
+  const C = co();
+  if (C) {
+    const r = C.rep;
+    Object.assign(v, {
+      EMPRESA_NOMBRE: C.nombre, REP_NOMBRE: r.nombre, REP_ESTADO_CIVIL: r.estadoCivil, REP_PROFESION: r.profesion,
+      REP_DPI_NUM: dpiFmt(r.dpi), REP_DPI_LETRAS: dpiWords(r.dpi),
+      REP_CARGO: r.cargoTrabajo, REP_CARGO_CONF: r.cargoConf,
+      EMPRESA_DIR_CONF: C.direccion.conf, EMPRESA_DIR_TRABAJO: C.direccion.trabajo,
+    }, actaTokens(C.acta));
+    if (r.repNacimiento && F) {                       // edad del representante a la fecha de firma
+      const B = parseDate(r.repNacimiento);
+      const rep = F.y - B.y - ((F.m < B.m || (F.m === B.m && F.d < B.d)) ? 1 : 0);
+      v.REP_EDAD_NUM = String(rep);
+      v.REP_EDAD_LETRAS = apoc(words(rep));
+    } else if (!r.repNacimiento) {
+      v.REP_EDAD_NUM = $('rep_edad').value;
+      v.REP_EDAD_LETRAS = $('rep_edad_letras').value.trim();
+    }
   }
+  if (F) v.FECHA_FIRMA = fechaFirma(F);
   if (L) v.FECHA_LEGALIZACION = fechaFirma(L);
   if (I) {
     v.FECHA_INICIO_TEXTO = fechaTexto(I);
@@ -325,9 +410,11 @@ function values() {
   return v;
 }
 
+const EMPRESA_COMUN = ['EMPRESA_NOMBRE','REP_NOMBRE','REP_ESTADO_CIVIL','REP_PROFESION','REP_DPI_NUM','REP_DPI_LETRAS',
+  'ACTA_NOTARIO','ACTA_FECHA_TEXTO','REG_NUMERO_TEXTO','REG_FOLIO_TEXTO','REG_LIBRO_TEXTO','REG_FECHA_TEXTO'];
 const REQUIRED = {
-  confidencialidad: ['NOMBRE','EDAD_NUM','EDAD_LETRAS','ESTADO_CIVIL','NACIONALIDAD','PROFESION','DIRECCION','DPI_NUM','DPI_LETRAS','FECHA_FIRMA','FECHA_INICIO_TEXTO','FECHA_LEGALIZACION','TITULO','TIPO_SERVICIO','REP_EDAD_NUM'],
-  trabajo: ['NOMBRE','EDAD_LETRAS','ESTADO_CIVIL','NACIONALIDAD','SEXO','PROFESION','DIRECCION','DPI_NUM','DPI_LETRAS','FECHA_FIRMA','INICIO_DIA_LETRAS','INICIO_MES','PUESTO','FUNCIONES','SALARIO_NUM','SALARIO_LETRAS','BONIF_NUM','BONIF_LETRAS','REP_EDAD_LETRAS'],
+  confidencialidad: [...EMPRESA_COMUN, 'REP_CARGO_CONF', 'EMPRESA_DIR_CONF','NOMBRE','EDAD_NUM','EDAD_LETRAS','ESTADO_CIVIL','NACIONALIDAD','PROFESION','DIRECCION','DPI_NUM','DPI_LETRAS','FECHA_FIRMA','FECHA_INICIO_TEXTO','FECHA_LEGALIZACION','TITULO','TIPO_SERVICIO','REP_EDAD_NUM'],
+  trabajo: [...EMPRESA_COMUN, 'REP_CARGO', 'EMPRESA_DIR_TRABAJO', 'NOMBRE','EDAD_LETRAS','ESTADO_CIVIL','NACIONALIDAD','SEXO','PROFESION','DIRECCION','DPI_NUM','DPI_LETRAS','FECHA_FIRMA','INICIO_DIA_LETRAS','INICIO_MES','PUESTO','FUNCIONES','SALARIO_NUM','SALARIO_LETRAS','BONIF_NUM','BONIF_LETRAS','REP_EDAD_LETRAS'],
 };
 const NOMBRES = { confidencialidad: 'Contrato de Confidencialidad', trabajo: 'Contrato Individual de Trabajo' };
 
@@ -335,6 +422,7 @@ function refresh() {
   const v = values();
   $('preview').textContent = Object.entries(v).map(([k, x]) => `{{${k}}} = ${x}`).join('\n');
   const rows = [
+    ['Empresa', v.EMPRESA_NOMBRE],
     ['Contratos', selected().map(k => NOMBRES[k]).join(' · ')],
     ['Nombre', v.NOMBRE], ['DPI', v.DPI_NUM], ['Edad', v.EDAD_NUM && `${v.EDAD_NUM} años`],
     ['Género · estado', `${v.SEXO} · ${v.ESTADO_CIVIL} · ${v.NACIONALIDAD}`],
@@ -384,8 +472,8 @@ function showMsg(html, cls) { $('msg').innerHTML = `<div class="box ${cls || ''}
 function init() {
   const today = new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
   $('f_firma').value = today; $('f_inicio').value = today;
-  ['edad_letras', 'salario_letras', 'bonif_letras', 'dpi_letras'].forEach(i => $(i).dataset.manual = '');
-  uSal(); uBon(); toggles(); go(0);
+  ['edad_letras', 'salario_letras', 'bonif_letras', 'dpi_letras', 'rep_edad_letras'].forEach(i => $(i).dataset.manual = '');
+  resetFunc(); uSal(); uBon(); toggles(); go(0);
 }
 // el inicio de la relación sigue a la fecha de firma hasta que se cambie a mano
 $('f_inicio').addEventListener('input', () => { $('f_inicio').dataset.manual = '1'; });
@@ -411,8 +499,18 @@ $('f').addEventListener('submit', e => {
       $('again').onclick = () => { $('f').reset(); init(); };
     })
     .withFailureHandler(err => { $('go').disabled = false; showMsg(esc(err.message || err), 'err'); })
-    .generateContracts({ folderName: `${cap(v.NOMBRE)} - ${$('f_firma').value}`, contracts, values: v, pdf: $('pdf').checked });
+    .generateContracts({ company: $('empresa').value, folderName: `${cap(v.NOMBRE)} - ${$('f_firma').value}`,
+                         contracts, values: v, byContract: perContract(), pdf: $('pdf').checked });
 });
+
+google.script.run.withSuccessHandler(c => {
+  COMPANIES = c;
+  const sel = $('empresa'), keys = Object.keys(c);
+  sel.innerHTML = '<option value="">Selecciona la empresa…</option>' +
+    keys.map(k => `<option value="${esc(k)}">${esc(c[k].label)}</option>`).join('');
+  if (keys.length === 1) sel.value = keys[0];
+  toggles();
+}).getCompanies();
 
 google.script.run.withSuccessHandler(st => {
   const bad = Object.keys(st).filter(k => !st[k]);

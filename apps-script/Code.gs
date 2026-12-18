@@ -25,6 +25,104 @@ const CONFIG = {
   },
 };
 
+/**
+ * EMPRESAS. Cada una aparece en el selector del formulario. Para agregar otra, copia un bloque.
+ *
+ *  - repNacimiento: 'AAAA-MM-DD' del representante legal → su edad se calcula sola a la fecha de firma.
+ *                   Si está vacío, el formulario pide la edad a mano en cada contrato.
+ *  - carpetaId:     (opcional) carpeta propia de esa empresa; vacío = CONFIG.PARENT_FOLDER_ID.
+ *  - dpi:           13 dígitos, sin espacios; el formulario lo pone en letras.
+ *  - acta:          acta notarial de nombramiento (aplica a ambos contratos).
+ *  - actaConf:      (opcional) si el contrato de confidencialidad cita un acta distinta a la del de trabajo.
+ *  - Los textos del acta van como aparecen en el contrato (letras y número entre paréntesis).
+ */
+const SEDE_ALTUM = {
+  conf: '2 calle 05-77 zona 14, Edificio Altum, Oficina nivel 6, Guatemala, Guatemala',
+  trabajo: 'segunda (2) calle cero cinco guión setenta y siete (05-77), zona catorce (14), Edificio Altum, Oficina nivel seis (6), Guatemala, Guatemala',
+};
+
+const COMPANIES = {
+  modus: {
+    label: 'MODUS AD',
+    nombre: 'MODUS AD, SOCIEDAD ANÓNIMA',
+    carpetaId: '',
+    direccion: SEDE_ALTUM,
+    rep: {
+      nombre: 'MAURICIO JOSE BARILLAS MORENO',
+      repNacimiento: '1975-05-16',
+      estadoCivil: 'soltero',
+      profesion: 'arquitecto',
+      dpi: '2545163860101',
+      cargoConf: 'Presidente y Representante Legal',
+      cargoTrabajo: 'PRESIDENTE DE CONSEJO DE ADMINISTRACIÓN Y REPRESENTANTE LEGAL',
+    },
+    acta: {   // la usa el contrato de trabajo
+      notario: 'Mildred María Almengor Roca',
+      fecha: 'dieciséis de agosto del año dos mil veintitrés',
+      regNumero: 'setecientos nueve mil seiscientos cuarenta y cuatro (709,644)',
+      regFolio: 'novecientos once (911)',
+      regLibro: 'ochocientos veinte (820)',
+      regFecha: 'dieciocho de agosto de dos mil veintitrés',
+    },
+    actaConf: {   // el contrato de confidencialidad de MODUS cita un acta distinta (pendiente de confirmar)
+      notario: 'José Carlos Pérez Castellanos',
+      fecha: 'treinta de octubre del año dos mil veinte',
+      regNumero: 'seiscientos cinco mil cuatrocientos veintidós (605422)',
+      regFolio: 'cuatrocientos cuarenta (440)',
+      regLibro: 'setecientos cincuenta y seis (756)',
+      regFecha: 'cuatro de noviembre de dos mil veinte',
+    },
+  },
+
+  acamericas: {
+    label: 'AC AMERICAS',
+    nombre: 'AC AMERICAS, SOCIEDAD ANÓNIMA',
+    carpetaId: '',
+    direccion: SEDE_ALTUM,            // ← confirmar si AC AMERICAS tiene otra sede
+    rep: {
+      nombre: 'JOSÉ PABLO LABBÉ MELVILLE',
+      repNacimiento: '1983-12-18',
+      estadoCivil: 'casado',
+      profesion: 'ingeniero civil',
+      dpi: '2545600160101',
+      cargoConf: 'Presidente y Representante Legal',
+      cargoTrabajo: 'PRESIDENTE DE CONSEJO DE ADMINISTRACIÓN Y REPRESENTANTE LEGAL',
+    },
+    acta: {
+      notario: 'José Carlos Pérez Castellanos',
+      fecha: 'veintinueve de junio del año dos mil veintiuno',
+      regNumero: 'seiscientos veintinueve mil seiscientos sesenta y siete (629667)',
+      regFolio: 'setecientos seis (706)',
+      regLibro: 'setecientos ochenta (780)',
+      regFecha: 'quince de julio de dos mil veintiuno',
+    },
+  },
+
+  hemisferio: {
+    label: 'GRUPO HEMISFERIO',
+    nombre: 'GRUPO HEMISFERIO, SOCIEDAD ANÓNIMA',
+    carpetaId: '',
+    direccion: SEDE_ALTUM,            // ← confirmar si GRUPO HEMISFERIO tiene otra sede
+    rep: {
+      nombre: 'KEEGAN BUCHHALTER MUNGUIA',
+      repNacimiento: '',              // ← agregar 'AAAA-MM-DD' para calcular su edad automáticamente
+      estadoCivil: 'soltero',
+      profesion: 'Licenciado en Mercadotecnia',
+      dpi: '3001132180101',
+      cargoConf: 'Gerente General y Representante Legal',   // ← supuesto: no hay contrato de confidencialidad de esta empresa
+      cargoTrabajo: 'GERENTE GENERAL Y REPRESENTANTE LEGAL',
+    },
+    acta: {
+      notario: 'Mildred María Almengor Roca',
+      fecha: 'veintidós de abril del año dos mil veinticuatro',
+      regNumero: 'setecientos treinta y nueve mil cuatrocientos cincuenta y siete (739,457)',
+      regFolio: 'noventa y cuatro (94)',
+      regLibro: 'ochocientos treinta y un (831)',
+      regFecha: 'veintiséis de abril de dos mil veinticuatro',
+    },
+  },
+};
+
 function doGet() {
   return HtmlService.createHtmlOutputFromFile('Index')
     .setTitle('Generador de contratos')
@@ -40,8 +138,15 @@ function getSetupStatus() {
   return out;
 }
 
+/** Datos de las empresas para el selector del formulario. */
+function getCompanies() {
+  return COMPANIES;
+}
+
 /**
- * @param {{folderName:string, contracts:string[], values:Object<string,string>}} payload
+ * @param {{company:string, folderName:string, contracts:string[], values:Object<string,string>,
+ *          byContract:Object<string,Object<string,string>>, pdf:boolean}} payload
+ *   byContract: valores que solo aplican a un contrato (pisan a `values`).
  * @return {{folderUrl:string, folderName:string, files:{label:string,url:string}[], warnings:string[]}}
  */
 function generateContracts(payload) {
@@ -61,9 +166,11 @@ function generateContracts(payload) {
   const personName = String(values.NOMBRE || '').trim();
   if (!personName) throw new Error('Falta el nombre.');
 
-  const parent = CONFIG.PARENT_FOLDER_ID
-    ? DriveApp.getFolderById(idFrom_(CONFIG.PARENT_FOLDER_ID))
-    : DriveApp.getRootFolder();
+  const company = COMPANIES[payload.company];
+  if (!company) throw new Error('Selecciona la empresa.');
+
+  const parentId = company.carpetaId || CONFIG.PARENT_FOLDER_ID;
+  const parent = parentId ? DriveApp.getFolderById(idFrom_(parentId)) : DriveApp.getRootFolder();
   const folder = parent.createFolder(uniqueFolderName_(parent, sanitize_(payload.folderName || personName)));
 
   const files = [];
@@ -72,7 +179,7 @@ function generateContracts(payload) {
     const baseName = s.tpl.label + ' - ' + sanitize_(toTitle_(personName));
     const copy = DriveApp.getFileById(idFrom_(s.tpl.templateId)).makeCopy(baseName, folder);
     const doc = DocumentApp.openById(copy.getId());
-    fillDocument_(doc, values);
+    fillDocument_(doc, Object.assign({}, values, (payload.byContract || {})[s.key] || {}));
 
     // Avisar si quedó algún {{TOKEN}} sin reemplazar (plantilla con marcador nuevo, etc.)
     const left = findLeftovers_(doc);
